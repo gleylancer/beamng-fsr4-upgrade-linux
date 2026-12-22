@@ -1524,27 +1524,81 @@ VKAPI_ATTR VkResult VKAPI_CALL L_CreateDevice(VkPhysicalDevice pd, const VkDevic
             if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES && storage) { auto* f = reinterpret_cast<VkPhysicalDeviceVulkan11Features*>(p); edits.Set(f->storageBuffer16BitAccess, supported11.storageBuffer16BitAccess); edits.Set(f->uniformAndStorageBuffer16BitAccess, supported11.uniformAndStorageBuffer16BitAccess); }
             if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 && probe == "bench") { auto* f = reinterpret_cast<VkPhysicalDeviceFeatures2*>(p); edits.Set(f->features.robustBufferAccess, VK_FALSE); }
         }
+        // Local compat patch (BeamNG 0.41): the game no longer chains a Vulkan1.3 feature struct and no
+        // longer enables VK_KHR_push_descriptor / compute derivatives. Synthesize whatever is missing
+        // instead of refusing; the untouched-request fallback below still applies if creation fails.
+        auto chain_has = [&](VkStructureType st) { for (auto* p = mut; p; p = p->pNext) if (p->sType == st) return true; return false; };
+        auto game_has_ext = [&](const char* name) {
+            for (uint32_t i = 0; ci->ppEnabledExtensionNames && i < ci->enabledExtensionCount; ++i)
+                if (!strcmp(ci->ppEnabledExtensionNames[i], name)) return true;
+            return false; };
+        std::vector<VkExtensionProperties> dev_exts;
+        if (auto eq = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(gipa(g_instance, "vkEnumerateDeviceExtensionProperties"))) {
+            uint32_t n = 0; eq(pd, nullptr, &n, nullptr);
+            dev_exts.resize(n); if (n) eq(pd, nullptr, &n, dev_exts.data()); }
+        auto dev_has_ext = [&](const char* name) {
+            for (const auto& e : dev_exts) if (!strcmp(e.extensionName, name)) return true;
+            return false; };
+        const bool had_dot_struct = had13 || chain_has(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES);
+        const bool had_subgroup_struct = had13 || chain_has(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES);
+        const bool had_deriv = chain_has(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR);
+        const bool have_push = game_has_ext(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+        const bool ext_dot = !had_dot_struct && supported13.shaderIntegerDotProduct && dev_has_ext(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME);
+        const bool ext_subgroup = !had_subgroup_struct && wave_ok && dev_has_ext(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+        VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR dquery{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR};
+        { VkPhysicalDeviceFeatures2 fq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &dquery};
+          if (query) query(pd, &fq); }
+        const bool ext_deriv = !had_deriv && dev_has_ext(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME) &&
+                               (dquery.computeDerivativeGroupQuads || dquery.computeDerivativeGroupLinear);
+        const bool ext_push = !have_push && dev_has_ext(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+        const bool synth12 = !had12 && supported12.shaderInt8;
         bool valve_ok = false;
-        if (had12 && had13 && g_gipa) {
+        if ((had12 || synth12) && (had13 || ext_dot) && g_gipa) {
             VkPhysicalDeviceShaderMixedFloatDotProductFeaturesVALVE vf{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MIXED_FLOAT_DOT_PRODUCT_FEATURES_VALVE};
             VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &vf};
             auto q = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(g_gipa(g_instance, "vkGetPhysicalDeviceFeatures2"));
             if (q) { q(pd, &f2); valve_ok = vf.shaderMixedFloatDotProductFloat16AccFloat32 == VK_TRUE; }
             std::vector<const char*> exts(ci->ppEnabledExtensionNames, ci->ppEnabledExtensionNames + ci->enabledExtensionCount);
+            if (ext_push) exts.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+            if (ext_dot && !game_has_ext(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME)) exts.push_back(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME);
+            if (ext_subgroup && !game_has_ext(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME)) exts.push_back(VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME);
+            if (ext_deriv && !game_has_ext(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME)) exts.push_back(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME);
+            // Prepend synthesized feature structs in front of the game's chain (same pattern as the VALVE
+            // struct); they live on this frame and are only read during create().
+            void* next = const_cast<void*>(ci->pNext);
+            VkPhysicalDeviceVulkan12Features s12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, next};
+            if (synth12) { s12.shaderInt8 = VK_TRUE;
+                if (storage) { s12.storageBuffer8BitAccess = supported12.storageBuffer8BitAccess; s12.uniformAndStorageBuffer8BitAccess = supported12.uniformAndStorageBuffer8BitAccess; }
+                if (scalar) s12.scalarBlockLayout = supported12.scalarBlockLayout;
+                next = &s12; }
+            VkPhysicalDeviceShaderIntegerDotProductFeatures sdot{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES, next};
+            if (ext_dot) { sdot.shaderIntegerDotProduct = VK_TRUE; next = &sdot; }
+            VkPhysicalDeviceSubgroupSizeControlFeatures ssub{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES, next};
+            if (ext_subgroup) { ssub.subgroupSizeControl = VK_TRUE; ssub.computeFullSubgroups = subgroup ? supported13.computeFullSubgroups : VK_FALSE; next = &ssub; }
+            VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR sderiv{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR, next};
+            if (ext_deriv) { sderiv.computeDerivativeGroupQuads = dquery.computeDerivativeGroupQuads; sderiv.computeDerivativeGroupLinear = dquery.computeDerivativeGroupLinear; next = &sderiv; }
             VkPhysicalDeviceShaderMixedFloatDotProductFeaturesVALVE enable{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MIXED_FLOAT_DOT_PRODUCT_FEATURES_VALVE};
             VkDeviceCreateInfo ci2 = *ci;
             if (valve_ok) {
                 exts.push_back(VK_VALVE_SHADER_MIXED_FLOAT_DOT_PRODUCT_EXTENSION_NAME);
                 enable.shaderMixedFloatDotProductFloat16AccFloat32 = VK_TRUE;
-                enable.pNext = const_cast<void*>(ci->pNext);
-                ci2.pNext = &enable;
+                enable.pNext = next;
+                next = &enable; }
+            ci2.pNext = next;
+            if (ext_push || ext_dot || ext_subgroup || ext_deriv || valve_ok) {
                 ci2.enabledExtensionCount = uint32_t(exts.size());
-                ci2.ppEnabledExtensionNames = exts.data();
-            }
+                ci2.ppEnabledExtensionNames = exts.data(); }
+            Ev("FSR4: compat patch: int8=%s dot=%s subgroup=%s deriv=%s push=%s valve=%s",
+               had12 ? "game" : (synth12 ? "synth" : "off"),
+               had13 ? "game" : (ext_dot ? "ext" : "off"),
+               had13 && wave_ok ? "game" : (ext_subgroup ? "ext" : "off"),
+               had_deriv ? "game" : (ext_deriv ? "ext" : "off"),
+               have_push ? "game" : (ext_push ? "ext" : "off"),
+               valve_ok ? "on" : "off");
             r = create(pd, &ci2, a, out);
             if (r == VK_SUCCESS) { g_fsr4_features = true; g_fsr4_valve = valve_ok; g_fsr4_wave = wave_ok; Ev("FSR4: device created with shaderInt8+shaderIntegerDotProduct%s%s", valve_ok ? "+VALVE mixed dot" : " (no VALVE ext)", wave_ok ? "+subgroupSizeControl" : ""); }
             else { Ev("FSR4: device creation with extra features FAILED (%d); retrying unmodified", int(r)); chain->u.pLayerInfo = saved_link->pNext; edits.Restore(); }
-        } else Ev("FSR4: game feature chain lacks Vulkan1.2/1.3 structs; leaving device unmodified");
+        } else if (!(had12 && had13)) Ev("FSR4: game feature chain lacks Vulkan1.2/1.3 structs; leaving device unmodified");
     }
     if (r != VK_SUCCESS) { edits.Restore(); r = create(pd, ci, a, out); }
     if (r != VK_SUCCESS) return r;
