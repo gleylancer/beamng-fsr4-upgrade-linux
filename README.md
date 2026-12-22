@@ -4,7 +4,8 @@ Replaces the final stage of BeamNG.drive's built-in FSR upscaler with AMD FSR 4.
 upscaler) in the **native Linux** version of the game. It runs as a Vulkan layer: no Wine, Proton or
 DirectX, and no game files are modified.
 
-> **Status: early release (0.3.0).** Tested on one system (RX 6700 XT, Mesa RADV, BeamNG 0.40, launched from
+> **Status: early release (0.3.0).** Tested on two systems (RX 6700 XT + BeamNG 0.40, and RX 9070 XT +
+> BeamNG 0.41 with the feature-chain patch; both Mesa RADV, launched from
 > Steam). Other GPUs are untested; reports are welcome (see [Reporting problems](#reporting-problems)).
 > Unofficial, not affiliated with or endorsed by AMD or BeamNG GmbH.
 
@@ -33,9 +34,9 @@ DirectX, and no game files are modified.
 
 | | |
 |---|---|
-| Game | BeamNG.drive **0.40.4.0** (also 0.40.1.0 and 0.40.0.0), native Linux build (`BinLinux/BeamNG.drive.x64`), Vulkan renderer |
+| Game | BeamNG.drive **0.40.4.0** (also 0.40.1.0, 0.40.0.0 and, with the feature-chain patch, 0.41.0.0), native Linux build (`BinLinux/BeamNG.drive.x64`), Vulkan renderer |
 | In-game setting | Anti-aliasing: **FSR 3 (custom)**, i.e. BeamNG's `fsrCustom` upscaler, at any render scale (shown as "FSR 4.1.2 (Linux)" with the menu-label mod) |
-| GPU | AMD RDNA 2 or newer on Mesa RADV (tested: RX 6700 XT, Mesa 26.2.5) |
+| GPU | AMD RDNA 2 or newer on Mesa RADV (tested: RX 6700 XT + Mesa 26.2.5, RX 9070 XT + Mesa 26.3.2) |
 | Vulkan features | 1.3, shaderInt8, shaderIntegerDotProduct, 16-bit arithmetic, `VK_KHR_push_descriptor`, `VK_KHR_compute_shader_derivatives`; `VK_VALVE_shader_mixed_float_dot_product` used when present |
 | Output size | Up to 7680×4320 (AMD's limit; e.g. 5120×2880) |
 
