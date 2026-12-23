@@ -10,4 +10,4 @@
 | Driver | Mesa 26.2.5, 26.2.4 and 26.3.2 RADV | Needs `VK_KHR_compute_shader_derivatives`; AMDVLK/proprietary untested |
 | NVIDIA / Intel | — | No `VK_VALVE_shader_mixed_float_dot_product`: the portable prepass runs, which is not bit-exact against AMD |
 | Other layers | Mesa device-select, anti-lag, MangoHud manifest present (not enabled) | Steam overlay / Fossilize / gamescope coexistence untested |
-| Launch | Direct `BinLinux/BeamNG.drive.x64` and Steam (`BNG_FSR4=1 %command%`) | — |
+| Launch | Direct `BinLinux/BeamNG.drive.x64`, Steam (`BNG_FSR4=1 %command%`) and the BeamMP-Launcher (native) | Other launchers: `BNG_FSR4` must reach the game process (INSTALL.md) |
