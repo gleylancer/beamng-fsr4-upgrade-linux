@@ -41,6 +41,15 @@ for up to about a minute. This happens once, and you can skip it.
 Launching without Steam works too:
 `cd ~/.local/share/Steam/steamapps/common/BeamNG.drive && BNG_FSR4=1 SteamAppId=284160 ./BinLinux/BeamNG.drive.x64`
 
+Launching through another launcher (BeamMP, Lutris, a custom script) works the same way: `BNG_FSR4=1` has to
+reach the environment of the game process. Launchers that start the game as a child process pass their own
+environment down — BeamMP-Launcher, for example, spawns `BinLinux/BeamNG.drive.x64` with the environment
+unchanged — so exporting the variable where the launcher itself is started is enough.
+
+If the game starts but stays on FSR 3 and `~/.cache/bng-fsr4/events.log` has no new lines at all, the variable
+never reached the game: without it the layer is completely inert and logs nothing. Check the launcher's
+environment first.
+
 ## 3. Check that it works
 
 `~/.cache/bng-fsr4/events.log` shows `FSR4: backend constructed`, then
